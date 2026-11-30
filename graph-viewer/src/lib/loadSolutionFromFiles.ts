@@ -1,5 +1,6 @@
 import { parseGraphJsonContent, parseNodeStore } from './buildGraphData'
 import { manifestFromBrowsedFiles } from './discoverSolutionFolder'
+import { parseMethodIndex } from './parseMethodIndex'
 import { mergeNodeStores, type SolutionBundle } from './solutionBundle'
 import type { ProjectsNodeIndex } from '../types/treeNode'
 
@@ -35,10 +36,18 @@ export async function loadSolutionFromBrowsedFiles(
     if (store) nodeStores.push(store)
   }
 
+  const methods = []
+  for (const name of manifest.methodIndexFiles ?? []) {
+    const file = byName.get(name)
+    if (!file) continue
+    methods.push(...parseMethodIndex(JSON.parse(await file.text())))
+  }
+
   return {
     manifest,
     relations,
     projectsIndex,
     nodeStore: mergeNodeStores(nodeStores),
+    methods,
   }
 }

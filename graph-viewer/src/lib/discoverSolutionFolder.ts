@@ -44,6 +44,10 @@ export function discoverBundleManifestFromFileNames(
     .filter((n) => /Nodes\.json$/i.test(n))
     .sort((a, b) => a.localeCompare(b))
 
+  const methodIndexFiles = json
+    .filter((n) => /MethodIndex\.json$/i.test(n))
+    .sort((a, b) => a.localeCompare(b))
+
   const solutionName = relationsFile.replace(/\.json$/i, '')
 
   return {
@@ -52,6 +56,7 @@ export function discoverBundleManifestFromFileNames(
     relationsFile,
     slnFile,
     nodeFiles,
+    methodIndexFiles,
   }
 }
 

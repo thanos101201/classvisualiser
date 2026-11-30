@@ -9,6 +9,8 @@ type Props = {
   onNodeClick: (node: GraphNode | null) => void
   selectedId: string | null
   highlightId: string | null
+  matchIds?: ReadonlySet<string> | null
+  focusNonce?: number
 }
 
 type ForceGraphWithData = ForceGraphMethods & {
@@ -65,12 +67,16 @@ export function GraphViewer3D({
   onNodeClick,
   selectedId,
   highlightId,
+  matchIds,
+  focusNonce = 0,
 }: Props) {
   const ref = useRef<ForceGraphMethods | undefined>(undefined)
   const selectedIdRef = useRef(selectedId)
   const highlightIdRef = useRef(highlightId)
+  const matchIdsRef = useRef(matchIds)
   selectedIdRef.current = selectedId
   highlightIdRef.current = highlightId
+  matchIdsRef.current = matchIds
 
   const focusTargetRef = useRef<string | null>(null)
 
@@ -104,12 +110,12 @@ export function GraphViewer3D({
     return () => {
       focusTargetRef.current = null
     }
-  }, [highlightId])
+  }, [highlightId, focusNonce])
 
   useEffect(() => {
     const fg = ref.current as ForceGraphMethods & { refresh?: () => void }
     fg?.refresh?.()
-  }, [highlightId, selectedId])
+  }, [highlightId, selectedId, matchIds])
 
   const handleClick = useCallback(
     (node: object) => {
@@ -135,6 +141,7 @@ export function GraphViewer3D({
   const nodeColor = useCallback((n: object) => {
     const node = n as GraphNode
     if (node.id === selectedIdRef.current) return '#fbbf24'
+    if (matchIdsRef.current?.has(node.id)) return '#4ade80'
     if (node.id === highlightIdRef.current) return '#4ade80'
     return node.filePaths?.length ? '#38bdf8' : '#a78bfa'
   }, [])

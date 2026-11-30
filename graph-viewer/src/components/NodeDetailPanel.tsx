@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import { fetchTypeMethods } from '../lib/explorerApi'
 import {
+  formatDeclarationKind,
   formatNodeType,
   getGraphNeighbors,
   labelForHash,
   projectsContainingHash,
+  readDeclarationKind,
   resolveTreeNode,
   shortLabelForHash,
 } from '../lib/nodeDetails'
@@ -131,6 +133,9 @@ export function NodeDetailPanel({
       <dl className="detail-grid">
         <dt>Type</dt>
         <dd>{formatNodeType(meta?.Type ?? selected.type)}</dd>
+
+        <dt>Kind</dt>
+        <dd>{formatDeclarationKind(readDeclarationKind(meta))}</dd>
 
         <dt>HashName</dt>
         <dd className="mono">{meta?.HashName ?? selected.id}</dd>

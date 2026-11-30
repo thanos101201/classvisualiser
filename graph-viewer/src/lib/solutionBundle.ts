@@ -7,6 +7,8 @@ import {
   listSolutionsFromApi,
   loadBundleFromApi,
 } from './explorerApi'
+import { parseMethodIndex } from './parseMethodIndex'
+import type { MethodMetadata } from '../types/method'
 import type {
   NodeStore,
   ProjectsNodeIndex,
@@ -37,6 +39,7 @@ export type SolutionBundle = {
   relations: RelationsMap
   projectsIndex: ProjectsNodeIndex
   nodeStore: NodeStore
+  methods: MethodMetadata[]
 }
 
 export function mergeNodeStores(stores: NodeStore[]): NodeStore {
@@ -76,12 +79,39 @@ function bundleUrl(repoBase: string, folder: string, file: string): string {
   return `${repoBase}/${folder}/${file}`
 }
 
+async function loadMethodCatalog(
+  repoBase: string,
+  folder: string,
+  files: string[] | undefined,
+): Promise<MethodMetadata[]> {
+  if (!files?.length) return []
+  const lists = await Promise.all(
+    files.map(async (file) => {
+      try {
+        const res = await fetch(bundleUrl(repoBase, folder, file))
+        if (!res.ok) return []
+        return parseMethodIndex(await res.json())
+      } catch {
+        return []
+      }
+    }),
+  )
+  return lists.flat()
+}
+
 export async function loadSolutionBundle(
   repoBase: string,
   manifest: SolutionBundleManifest,
 ): Promise<SolutionBundle> {
+  const methods = await loadMethodCatalog(
+    repoBase,
+    manifest.folder,
+    manifest.methodIndexFiles,
+  )
+
   if (await apiHealthCheck()) {
-    return loadBundleFromApi(manifest.folder)
+    const bundle = await loadBundleFromApi(manifest.folder)
+    return { ...bundle, methods }
   }
 
   const [relationsRes, slnRes] = await Promise.all([
@@ -127,6 +157,7 @@ export async function loadSolutionBundle(
     relations: parsedRelations.relations,
     projectsIndex,
     nodeStore,
+    methods,
   }
 }
 

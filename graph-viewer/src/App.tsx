@@ -14,10 +14,15 @@ import { readGraphFromJsonFile } from './lib/loadGraphFromFile'
 import { loadSolutionFromBrowsedFiles } from './lib/loadSolutionFromFiles'
 import { findNodeByHash } from './lib/findNodeByHash'
 import {
+  searchGraphByName,
+  type SearchKind,
+} from './lib/searchNeighborhood'
+import {
   listSolutionBundles,
   loadSolutionBundle,
   type SolutionBundleManifest,
 } from './lib/solutionBundle'
+import type { MethodMetadata } from './types/method'
 import type {
   GraphNode,
   NodeStore,
@@ -51,6 +56,14 @@ function App() {
     'repository',
   )
   const [activeMethodHash, setActiveMethodHash] = useState<string | null>(null)
+  const [methods, setMethods] = useState<MethodMetadata[]>([])
+  const [searchKind, setSearchKind] = useState<SearchKind>('class')
+  const [nameQuery, setNameQuery] = useState('')
+  const [nameFeedback, setNameFeedback] = useState<string | null>(null)
+  const [nameFeedbackTone, setNameFeedbackTone] = useState<'ok' | 'error'>('error')
+  const [visibleIds, setVisibleIds] = useState<string[] | null>(null)
+  const [matchIds, setMatchIds] = useState<string[]>([])
+  const [focusNonce, setFocusNonce] = useState(0)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const clearSelection = useCallback(() => {
@@ -66,6 +79,7 @@ function App() {
         projectsIndex: ProjectsNodeIndex
         nodeStore: NodeStore
         label: string
+        methods?: MethodMetadata[]
       },
       source: 'repository' | 'local',
     ) => {
@@ -73,6 +87,10 @@ function App() {
       setProjectsIndex(data.projectsIndex)
       setNodeStore(data.nodeStore)
       setBundleLabel(data.label)
+      setMethods(data.methods ?? [])
+      setVisibleIds(null)
+      setMatchIds([])
+      setNameFeedback(null)
       setGraphSource(source)
       const projects = listProjects(data.projectsIndex)
       setProject((prev) =>
@@ -110,6 +128,7 @@ function App() {
             projectsIndex: bundle.projectsIndex,
             nodeStore: bundle.nodeStore,
             label: `${initial.folder}/`,
+            methods: bundle.methods,
           },
           'repository',
         )
@@ -142,6 +161,7 @@ function App() {
             projectsIndex: bundle.projectsIndex,
             nodeStore: bundle.nodeStore,
             label: `${folder}/`,
+            methods: bundle.methods,
           },
           'repository',
         )
@@ -162,13 +182,16 @@ function App() {
       projectsIndex && project ? (projectsIndex[project] ?? []) : []
     return buildGraphData(relations, hashes, nodeStore, {
       includeOrphanProjectNodes: showOrphanNodes,
+      onlyNodeIds: visibleIds ? new Set(visibleIds) : undefined,
     })
-  }, [projectsIndex, relations, project, nodeStore, showOrphanNodes])
+  }, [projectsIndex, relations, project, nodeStore, showOrphanNodes, visibleIds])
 
   const projects = useMemo(
     () => (projectsIndex ? listProjects(projectsIndex) : []),
     [projectsIndex],
   )
+
+  const matchIdSet = useMemo(() => new Set(matchIds), [matchIds])
 
   const focusNode = useCallback((hash: string) => {
     const graphNode = graphData.nodes.find((n) => n.id === hash)
@@ -232,6 +255,47 @@ function App() {
     [graphData.nodes, hashQuery, focusNode],
   )
 
+  const handleNameSearch = useCallback(
+    (e: FormEvent) => {
+      e.preventDefault()
+      if (!nodeStore || !relations) return
+
+      const result = searchGraphByName({
+        query: nameQuery,
+        kind: searchKind,
+        nodeStore,
+        relations,
+        methods,
+      })
+
+      if (result.status === 'empty') {
+        setNameFeedbackTone('error')
+        setNameFeedback('Enter a name to search.')
+        return
+      }
+      if (result.status === 'none') {
+        setNameFeedbackTone('error')
+        setNameFeedback(result.message)
+        return
+      }
+
+      setVisibleIds(result.visibleIds)
+      setMatchIds(result.matchIds)
+      setNameFeedbackTone('ok')
+      setNameFeedback(result.message)
+      setFocusNonce((n) => n + 1)
+      focusNode(result.focusId)
+    },
+    [focusNode, methods, nameQuery, nodeStore, relations, searchKind],
+  )
+
+  const clearNameSearch = useCallback(() => {
+    setVisibleIds(null)
+    setMatchIds([])
+    setNameFeedback(null)
+    setHighlightId(null)
+  }, [])
+
   return (
     <div className="app-shell">
       <header className="toolbar">
@@ -241,6 +305,49 @@ function App() {
             Solution bundle: relations + project index + node metadata
           </p>
         </div>
+        <form className="name-search" onSubmit={handleNameSearch}>
+          <label>
+            Search
+            <select
+              value={searchKind}
+              onChange={(e) => setSearchKind(e.target.value as SearchKind)}
+            >
+              <option value="class">Classes</option>
+              <option value="interface">Interfaces</option>
+              <option value="record">Records</option>
+              <option value="abstract">Abstract classes</option>
+              <option value="method">Methods</option>
+            </select>
+          </label>
+          <label>
+            Name
+            <input
+              type="search"
+              value={nameQuery}
+              placeholder="Name contains…"
+              spellCheck={false}
+              autoComplete="off"
+              onChange={(e) => {
+                setNameQuery(e.target.value)
+                if (nameFeedback) setNameFeedback(null)
+              }}
+            />
+          </label>
+          <button type="submit">Search</button>
+          {visibleIds && (
+            <button type="button" onClick={clearNameSearch}>
+              Clear
+            </button>
+          )}
+        </form>
+        {nameFeedback && (
+          <p
+            className={`search-feedback ${nameFeedbackTone === 'ok' ? 'ok' : ''}`}
+            role="status"
+          >
+            {nameFeedback}
+          </p>
+        )}
         <label className="project-picker graph-file-picker">
           Solution
           <div className="graph-file-row">
@@ -290,6 +397,7 @@ function App() {
                         projectsIndex: bundle.projectsIndex,
                         nodeStore: bundle.nodeStore,
                         label: bundle.manifest.solutionName,
+                        methods: bundle.methods,
                       },
                       'local',
                     )
@@ -384,6 +492,8 @@ function App() {
             data={graphData}
             selectedId={selected?.id ?? null}
             highlightId={highlightId}
+            matchIds={matchIdSet}
+            focusNonce={focusNonce}
             onNodeClick={handleNodeClick}
           />
         )}

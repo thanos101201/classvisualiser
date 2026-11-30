@@ -7,6 +7,7 @@ import type {
   TreeNode,
 } from '../types/treeNode'
 import type { MethodMetadata, SourceSnippet } from '../types/method'
+import { normalizeNodeStore } from './buildGraphData'
 import type { SolutionBundle, SolutionBundleManifest } from './solutionBundle'
 
 /** Empty string = same origin (use Vite proxy to ExplorerServer in dev). */
@@ -72,7 +73,8 @@ export async function loadBundleFromApi(
     manifest: toManifest(data.manifest),
     relations: data.relations,
     projectsIndex: data.projectsIndex,
-    nodeStore: data.nodeStore,
+    nodeStore: normalizeNodeStore(data.nodeStore) ?? {},
+    methods: [],
   }
 }
 

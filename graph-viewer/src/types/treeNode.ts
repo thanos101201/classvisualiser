@@ -1,9 +1,19 @@
 /** Mirrors Forest.TreeNode from ProjectExplorer (System.Text.Json PascalCase). */
 export type NodeType = 'None' | 'Tree' | 'Leave'
 
+/** Mirrors Forest.DeclarationKind. Missing or Unknown means an older cache. */
+export type DeclarationKindName =
+  | 'Unknown'
+  | 'Class'
+  | 'Interface'
+  | 'Record'
+  | 'AbstractClass'
+
 export interface TreeNode {
   ID?: string
   Type?: NodeType | number
+  DeclarationKind?: DeclarationKindName | number
+  declarationKind?: DeclarationKindName | number
   HashName: string
   NameSpace?: string
   Name?: string
