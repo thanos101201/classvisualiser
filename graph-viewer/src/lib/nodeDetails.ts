@@ -1,4 +1,10 @@
-import type { GraphData, NodeStore, NodeType, TreeNode } from '../types/treeNode'
+import type {
+  DeclarationKindName,
+  GraphData,
+  NodeStore,
+  NodeType,
+  TreeNode,
+} from '../types/treeNode'
 
 export function formatNodeType(type?: NodeType | number): string {
   if (type === undefined) return '—'
@@ -12,6 +18,43 @@ export function formatNodeType(type?: NodeType | number): string {
       return 'Leave'
     default:
       return String(type)
+  }
+}
+
+const DECLARATION_KIND_BY_NUMBER: DeclarationKindName[] = [
+  'Unknown',
+  'Class',
+  'Interface',
+  'Record',
+  'AbstractClass',
+]
+
+/** Reads DeclarationKind from PascalCase disk JSON or camelCase API JSON. */
+export function readDeclarationKind(
+  node: TreeNode | null | undefined,
+): DeclarationKindName | null {
+  if (!node) return null
+  const raw = node.DeclarationKind ?? node.declarationKind
+  if (raw === undefined || raw === null || raw === 'Unknown' || raw === 0)
+    return null
+  if (typeof raw === 'number') return DECLARATION_KIND_BY_NUMBER[raw] ?? null
+  return raw
+}
+
+export function formatDeclarationKind(
+  kind: DeclarationKindName | null,
+): string {
+  switch (kind) {
+    case 'Class':
+      return 'Class'
+    case 'Interface':
+      return 'Interface'
+    case 'Record':
+      return 'Record'
+    case 'AbstractClass':
+      return 'Abstract class'
+    default:
+      return '—'
   }
 }
 

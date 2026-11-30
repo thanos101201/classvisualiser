@@ -24,17 +24,45 @@ function mergeNodeMeta(
   return { label: hash.slice(0, 8) }
 }
 
-function isTreeNodeRecord(value: unknown): value is NodeStore {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
-  const first = Object.values(value as Record<string, unknown>)[0]
-  if (!first || typeof first !== 'object' || Array.isArray(first)) return false
-  return 'HashName' in (first as TreeNode) || 'Name' in (first as TreeNode)
+function asStringList(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  return value.filter((item): item is string => typeof item === 'string')
+}
+
+function asString(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined
+}
+
+/** Disk JSON is PascalCase; the API is camelCase. Keep one shape for the UI. */
+export function normalizeNodeStore(raw: unknown): NodeStore | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+
+  const store: NodeStore = {}
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) continue
+    const row = value as Record<string, unknown>
+    const hash = asString(row.HashName ?? row.hashName) ?? key
+    const name = asString(row.Name ?? row.name)
+    if (!name && !asString(row.HashName ?? row.hashName)) continue
+    store[hash] = {
+      ID: asString(row.ID ?? row.id),
+      Type: (row.Type ?? row.type) as TreeNode['Type'],
+      DeclarationKind: (row.DeclarationKind ??
+        row.declarationKind) as TreeNode['DeclarationKind'],
+      HashName: hash,
+      NameSpace: asString(row.NameSpace ?? row.nameSpace),
+      Name: name,
+      Children: asStringList(row.Children ?? row.children),
+      Parents: asStringList(row.Parents ?? row.parents),
+      FilePaths: asStringList(row.FilePaths ?? row.filePaths),
+    }
+  }
+
+  return Object.keys(store).length ? store : null
 }
 
 export function parseNodeStore(raw: unknown): NodeStore | null {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
-  if (isTreeNodeRecord(raw)) return raw as NodeStore
-  return null
+  return normalizeNodeStore(raw)
 }
 
 function isRelationsMap(raw: unknown): raw is RelationsMap {
@@ -89,6 +117,11 @@ export type BuildGraphOptions = {
    * the relations file only.
    */
   includeOrphanProjectNodes?: boolean
+  /**
+   * When set, the graph contains only these hashes (a search hit plus its
+   * direct parents and children). Edges outside the set are dropped.
+   */
+  onlyNodeIds?: ReadonlySet<string>
 }
 
 export function buildGraphData(
@@ -97,9 +130,11 @@ export function buildGraphData(
   nodeStore: NodeStore | null,
   options: BuildGraphOptions = {},
 ): GraphData {
-  const idSet = collectRelationNodeIds(relations)
+  const idSet = options.onlyNodeIds
+    ? new Set(options.onlyNodeIds)
+    : collectRelationNodeIds(relations)
 
-  if (options.includeOrphanProjectNodes) {
+  if (!options.onlyNodeIds && options.includeOrphanProjectNodes) {
     for (const hash of projectNodeHashes) idSet.add(hash)
   }
 
@@ -108,7 +143,9 @@ export function buildGraphData(
   const links: GraphLink[] = []
 
   for (const [parent, children] of Object.entries(relations)) {
+    if (!idSet.has(parent)) continue
     for (const child of children) {
+      if (!idSet.has(child)) continue
       const key = linkKey(parent, child)
       if (seenLinks.has(key)) continue
       seenLinks.add(key)

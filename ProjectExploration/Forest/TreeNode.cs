@@ -8,6 +8,9 @@ public record TreeNode
     public Guid ID { get; init; } = Guid.NewGuid();
     public NodeType Type { get; set; }
 
+    /// <summary>Class, interface, record, or abstract class. Unknown on caches written before this field existed.</summary>
+    public DeclarationKind DeclarationKind { get; set; }
+
     public string HashName {get; set;}
 
     public string NameSpace { get; set; }

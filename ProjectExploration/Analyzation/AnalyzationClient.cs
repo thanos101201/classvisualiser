@@ -45,39 +45,45 @@ public class AnalyzationClient(
                 var model = compilation?.GetSemanticModel(tree);
                 var root = await tree.GetRootAsync();
 
-                foreach (var cls in root.DescendantNodes().OfType<ClassDeclarationSyntax>())
+                foreach (var declaration in root.DescendantNodes())
                 {
-                    var symbol = model?.GetDeclaredSymbol(cls) as INamedTypeSymbol;
-                    var parent = symbol?.BaseType;                 // may be object
-                    var ifaces = symbol?.Interfaces;               // direct
-                    var allIfaces = symbol?.AllInterfaces;
-                    var nameSpace = symbol?.ContainingNamespace.ToDisplayString();      // transitive
-                    var paths = GetSourceFiles(symbol!);
-                    // Walk the full chain:
-                    var childNode = CreateNode(NodeType.Leave, symbol?.Name ?? "", symbol?.ContainingNamespace.ToDisplayString() ?? "", paths);
-                    _projectNodeMap[project.Name].Add(childNode.HashName);
-                    for (var t = symbol?.BaseType; t != null; t = t?.BaseType)
-                    {
-                        if(t == null || t.Name == "Object" || t.Name == "Window")
-                        {
-                            continue;
-                        }
-                        var parentPaths = GetSourceFiles(t);
+                    if (declaration is not (ClassDeclarationSyntax or RecordDeclarationSyntax or InterfaceDeclarationSyntax))
+                        continue;
 
-                        var parentNode = CreateNode(NodeType.Leave, t.Name, $"{project.Name}.{t.ContainingNamespace.ToDisplayString()}", parentPaths);
+                    if (model?.GetDeclaredSymbol(declaration) is not INamedTypeSymbol symbol)
+                        continue;
+
+                    var paths = GetSourceFiles(symbol);
+                    var childNode = CreateNode(
+                        NodeType.Leave,
+                        symbol.Name,
+                        symbol.ContainingNamespace.ToDisplayString(),
+                        paths,
+                        TypeDeclarationKinds.FromSymbol(symbol));
+                    _projectNodeMap[project.Name].Add(childNode.HashName);
+
+                    for (var t = symbol.BaseType; t != null; t = t.BaseType)
+                    {
+                        if (t.Name == "Object" || t.Name == "Window")
+                            continue;
+
+                        var parentNode = CreateNode(
+                            NodeType.Leave,
+                            t.Name,
+                            $"{project.Name}.{t.ContainingNamespace.ToDisplayString()}",
+                            GetSourceFiles(t),
+                            TypeDeclarationKinds.FromSymbol(t));
                         nodeManager.AddRelation(childNode, parentNode);
-                        // Console.WriteLine($"{t.BaseType}, {t.Name}, {symbol.Name}");
                     }
 
-                    foreach(var item in allIfaces ?? [])
+                    foreach (var item in symbol.AllInterfaces)
                     {
-                        if(item == null)
-                        {
-                            continue;
-                        }
-
-                        var interFPath = GetSourceFiles(item);
-                        var parentNode = CreateNode(NodeType.Leave, item.Name, $"{project.Name}.{item.ContainingNamespace.ToDisplayString()}", interFPath);
+                        var parentNode = CreateNode(
+                            NodeType.Leave,
+                            item.Name,
+                            $"{project.Name}.{item.ContainingNamespace.ToDisplayString()}",
+                            GetSourceFiles(item),
+                            DeclarationKind.Interface);
                         nodeManager.AddRelation(childNode, parentNode);
                     }
                 }
@@ -121,11 +127,17 @@ public class AnalyzationClient(
         await analyzeManifestStore.WriteAsync(analyzeManifest);
     }
 
-    private TreeNode CreateNode(NodeType nodeType, string name, string nameSpace, List<string> filePaths)
+    private TreeNode CreateNode(
+        NodeType nodeType,
+        string name,
+        string nameSpace,
+        List<string> filePaths,
+        DeclarationKind declarationKind)
     {
         return new TreeNode()
         {
             Type = nodeType,
+            DeclarationKind = declarationKind,
             Name = name,
             HashName = TreeNode.GenerateMD5($"{nameSpace}.{name}"),
             NameSpace = nameSpace,
