@@ -5,9 +5,9 @@ using Forest;
 
 var builder = WebApplication.CreateBuilder(args);
 
-var repositoryPath = builder.Configuration["RepositoryLocation"]
-    ?? Path.Combine(builder.Environment.ContentRootPath, "..", "..", "ProjectExploration", "repository");
-repositoryPath = Path.GetFullPath(repositoryPath);
+var repositoryPath = RepositoryLayout.Resolve(
+    builder.Environment.ContentRootPath,
+    builder.Configuration["RepositoryLocation"]);
 
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
@@ -54,6 +54,8 @@ if (app.Environment.IsDevelopment())
 
 app.UseCors();
 app.MapControllers();
+
+app.Logger.LogInformation("Graph cache directory: {RepositoryPath}", repositoryPath);
 
 app.Run();
 

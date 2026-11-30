@@ -6,19 +6,12 @@
     <Nullable>enable</Nullable>
     <RootNamespace>ProjectExplorer</RootNamespace>
     <OutputType>Exe</OutputType>
+    <!-- This project sits at the repo root. Do not compile the other projects' sources. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);ProjectExploration/**;server/**;tests/**;graph-viewer/**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
-  <PackageReference Include="Microsoft.Build.Locator" Version="1.11.2" />
-
-  <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="4.14.0" />
-  <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.MSBuild" Version="4.14.0" />
-
-  <PackageReference Include="Microsoft.Build" Version="17.14.28" ExcludeAssets="runtime" PrivateAssets="all" />
-  <PackageReference Include="Microsoft.Build.Framework" Version="17.14.28" ExcludeAssets="runtime" PrivateAssets="all" />
-  <PackageReference Include="Microsoft.Build.Tasks.Core" Version="17.14.28" ExcludeAssets="runtime" PrivateAssets="all" />
-  <PackageReference Include="Microsoft.Build.Utilities.Core" Version="17.14.28" ExcludeAssets="runtime" PrivateAssets="all" />
-  <PackageReference Include="Microsoft.NET.StringTools" Version="17.14.28" ExcludeAssets="runtime" PrivateAssets="all" />
-</ItemGroup>
+    <ProjectReference Include="ProjectExploration\ProjectExploration.csproj" />
+  </ItemGroup>
 
 </Project>
