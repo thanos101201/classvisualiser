@@ -6,6 +6,7 @@ import { defineConfig, type Plugin } from 'vite'
 import { discoverBundleManifestFromFileNames } from './src/lib/discoverSolutionFolder'
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url))
+// Same default as Data.RepositoryLayout and ExplorerServer: {repo}/ProjectExploration/repository
 const repositoryDir = path.resolve(rootDir, '../ProjectExploration/repository')
 
 const GRAPH_INDEX_EXCLUDE = /^ProjectsNodeIndex\.json$/i

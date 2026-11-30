@@ -6,7 +6,7 @@ The pipeline has three parts:
 
 | Part | Technology | Role |
 |------|------------|------|
-| **Analyzer** | .NET 9 (`ProjectExploration`) | Opens a `.sln`, walks types and methods, writes a **graph cache** under `repository/` |
+| **Analyzer** | .NET 9 (`ProjectExploration`) | Opens a `.sln`, walks types and methods, writes a **graph cache** under `ProjectExploration/repository/` |
 | **ExplorerServer** | ASP.NET Core API | Serves bundles, type/method metadata, and method source to the viewer |
 | **Graph viewer** | React + Vite + Three.js | 3D force graph for types; detail panel and **method call overlay** for invocation navigation |
 
@@ -18,7 +18,7 @@ The pipeline has three parts:
 
 ### Analyzer / repository output
 
-*Example: `repository/Aimmy2/` with `Aimmy2.json`, `Aimmy2.sln.json`, and `Aimmy2Nodes.json`.*
+*Example: `ProjectExploration/repository/Aimmy2/` with `Aimmy2.json`, `Aimmy2.sln.json`, and `Aimmy2Nodes.json`.*
 
 
 ## What problem this solves
@@ -59,50 +59,44 @@ dotnet test tests/ProjectExplorer.IntegrationTests/ProjectExplorer.IntegrationTe
 
 Covers method call analysis, method index/shard I/O, and ExplorerServer `GET .../methods/{hash}/source`.
 
-### 1. Generate the graph cache (.NET)
+Paths below assume the repository root. The cache directory is always `ProjectExploration/repository/` unless you set `RepositoryLocation`. Leave that setting empty; ExplorerServer, the console analyzer, and Vite all resolve the same folder.
+
+### 1. Start the API (analyze + cache)
 
 ```bash
-cd ProjectExplorer
-dotnet run
+dotnet run --project server/ExplorerServer
 ```
 
-By default, `Program.cs` points at a solution path and a `repository` directory on your machine. **Edit these before running:**
+Serves `http://localhost:5243` and logs `Graph cache directory:`. With an empty `RepositoryLocation`, that path is `ProjectExploration/repository` inside this repo. See [server/ExplorerServer/README.md](server/ExplorerServer/README.md).
 
-```csharp
-var repository = new FileRepository("/path/to/ProjectExplorer/repository");
-await analyzer.AnalyzeAsync("/path/to/YourSolution/YourSolution.sln");
+Analyze a solution (the folder name is the solution file name without `.sln`):
+
+```bash
+curl -X POST "http://localhost:5243/api/solutions/Aimmy2/analyze?slnPath=/absolute/path/to/Aimmy2.sln"
 ```
 
-After a successful run you should see a folder such as:
+The same analyze step from the console, writing to the same cache directory:
+
+```bash
+dotnet run -- /absolute/path/to/Aimmy2.sln
+```
+
+After a successful run you should see:
 
 ```text
-repository/
+ProjectExploration/repository/
   Aimmy2/
     Aimmy2.json              # type hierarchy (edges)
     Aimmy2.sln.json          # project → class hashes
     Aimmy2Nodes.json         # hash → class metadata (per project)
     Aimmy2MethodIndex.json   # methodHash → method metadata + call sites (per project)
     MethodShards/            # methodHash.json → metadata + body lines (fast API reads)
+    analyze-manifest.json
 ```
 
 For solutions with **multiple projects**, expect one `{ProjectName}Nodes.json` and one `{ProjectName}MethodIndex.json` per project, plus a shared `MethodShards/` folder for that solution.
 
-Re-run analysis via the API when you change code or want fresh shards:
-
-```bash
-curl -X POST "http://localhost:5243/api/solutions/Aimmy2/analyze?slnPath=/absolute/path/to/Aimmy2.sln"
-```
-
-### 2. Start the API (recommended)
-
-```bash
-cd server/ExplorerServer
-dotnet run
-```
-
-Serves `http://localhost:5243` — see [server/ExplorerServer/README.md](server/ExplorerServer/README.md).
-
-### 3. Open the 3D viewer (React)
+### 2. Open the 3D viewer (React)
 
 ```bash
 cd graph-viewer
@@ -110,9 +104,9 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:5173`. With the API running, the viewer loads data from `/api/solutions/.../bundle` (Vite proxies `/api` to port 5243). Without the API, it falls back to static JSON under `ProjectExploration/repository/`.
+Open `http://localhost:5173`. With the API running, the viewer loads data from `/api/solutions/.../bundle` (Vite proxies `/api` to port 5243). Without the API, it falls back to static JSON under `ProjectExploration/repository/` (`graph-viewer/vite.config.ts` serves that directory at `/repository`).
 
-Production build (copies `repository/` into `dist/`):
+Production build (copies `ProjectExploration/repository/` into `dist/repository/`):
 
 ```bash
 npm run build
@@ -123,7 +117,7 @@ npm run preview
 
 ## Repository layout (solution bundle)
 
-All cached data for one analyzed **solution** lives in `repository/{SolutionName}/`. Three JSON roles are **joined on HashName**:
+All cached data for one analyzed **solution** lives in `ProjectExploration/repository/{SolutionName}/`. Three JSON roles are **joined on HashName**:
 
 | File | Written by | Contents |
 |------|------------|----------|
@@ -133,6 +127,15 @@ All cached data for one analyzed **solution** lives in `repository/{SolutionName
 | `{Project}MethodIndex.json` | `MethodCallAnalyzer` | `methodHash → MethodMetadata` — type, name, file, body span, `calls[]` with source spans and optional `calleeMethodHash` |
 | `MethodShards/{methodHash}.json` | Analyzer (or server backfill) | Same metadata plus **body lines** for one-request loads in the call graph UI |
 | `analyze-manifest.json` | `AnalyzationClient` (after each analyze) | **When** the cache was built, **Git commit** (if available), paths to relations/nodes/method index/shards |
+
+### Method bundle files
+
+These two artifacts feed the method call graph. The viewer does not open them as static files; ExplorerServer reads them for `GET /api/solutions/{folder}/types/{typeHash}/methods` and `GET /api/solutions/{folder}/methods/{methodHash}/source`.
+
+| File | Role |
+|------|------|
+| `{Project}MethodIndex.json` | `methodHash` → metadata and `calls[]` (callee hash when Roslyn resolves the target) |
+| `MethodShards/{methodHash}.json` | That metadata plus the method body lines shown on each call-graph card |
 
 ### `analyze-manifest.json` (versioning)
 
@@ -196,11 +199,12 @@ flowchart LR
   NM --> REPO --> CACHE
 ```
 
-### Entry point — `Program.cs`
+### Entry points
 
-- Creates `NodeManager` and `FileRepository`.
-- Runs `AnalyzationClient.AnalyzeAsync(slnPath)`.
-- Optionally demonstrates `GetHierarchy(hash)` for a single type.
+Both entry points call `AnalyzationClient.AnalyzeAsync(slnPath)` and write to `ProjectExploration/repository/` (`RepositoryLayout`).
+
+- **ExplorerServer** (`dotnet run --project server/ExplorerServer`) is the primary path: it serves the cache and accepts `POST /api/solutions/{folder}/analyze?slnPath=...`.
+- **Console** (`dotnet run -- path/to/Solution.sln`, root `Program.cs`) only analyzes. It resolves the same cache directory by walking up to `ProjectExplorer.sln`.
 
 ### `Analyzation/AnalyzationClient.cs`
 
@@ -235,7 +239,7 @@ Record holding identity (`HashName`, `Name`, `NameSpace`), graph links (`Parents
 
 ### `Data/FileRepository.cs`
 
-- Writes JSON under `repository/` using a temp file + rename (safe against partial writes).
+- Writes JSON under `ProjectExploration/repository/` using a temp file + rename (safe against partial writes).
 - Supports subpaths like `Aimmy2/Aimmy2.json` via `WriteContentAsync`.
 
 ### ExplorerServer (`server/ExplorerServer/`)
@@ -244,7 +248,7 @@ HTTP API used by the graph viewer (and optional `curl` workflows). Important rou
 
 | Endpoint | Purpose |
 |----------|---------|
-| `GET /api/solutions` | List solution folders under `repository/` |
+| `GET /api/solutions` | List solution folders under `ProjectExploration/repository/` |
 | `GET /api/solutions/{folder}/bundle` | Relations + project index + merged nodes (3D graph) |
 | `GET /api/solutions/{folder}/analyze-manifest` | Last analyze time, Git commit, cache file paths |
 | `GET /api/solutions/{folder}/nodes/{hash}` | Single `TreeNode` |
@@ -252,7 +256,7 @@ HTTP API used by the graph viewer (and optional `curl` workflows). Important rou
 | `GET /api/solutions/{folder}/methods/{methodHash}/source` | Method metadata + body lines (reads **shard** when present) |
 | `POST /api/solutions/{folder}/analyze?slnPath=...` | Re-run Roslyn analysis and refresh cache |
 
-On startup, **`MethodShardBackfillHostedService`** can build missing `MethodShards/` from an existing method index (resume-friendly) so older caches gain fast loads without a full re-analyze. Configure `RepositoryLocation` and `SourceRoots` in `appsettings.Development.json`.
+On startup, **`MethodShardBackfillHostedService`** can build missing `MethodShards/` from an existing method index (resume-friendly) so older caches gain fast loads without a full re-analyze. Leave `RepositoryLocation` and `SourceRoots` empty in `appsettings.Development.json` to use the defaults. Set `RepositoryLocation` only when the cache lives outside `ProjectExploration/repository`. Set `SourceRoots` to the directories that contain analyzed source when backfill must read files that are not already stored in shards.
 
 See [server/ExplorerServer/README.md](server/ExplorerServer/README.md) for run and config details.
 
@@ -311,7 +315,7 @@ flowchart TB
 
 ### Dev server and `repository/`
 
-`graph-viewer/vite.config.ts` serves `../repository` at `/repository` and exposes `/api/repository/solution-bundles` so the UI can list solution folders without copying files.
+`graph-viewer/vite.config.ts` serves `../ProjectExploration/repository` at `/repository` and exposes `/api/repository/solution-bundles` so the UI can list solution folders without copying files. The dev server proxies `/api` to `http://localhost:5243`.
 
 ### Viewer behavior (defaults)
 
@@ -338,7 +342,7 @@ Other solutions work with the **same JSON shapes**; names can differ as long as 
 ProjectExplorer/
 ├── README.md                      ← this file
 ├── ProjectExplorer.sln
-├── Program.cs                     ← analyzer entry (console)
+├── Program.cs                     ← console analyze (`dotnet run -- path/to.sln`)
 ├── ProjectExploration/            ← shared analyzer + data libraries
 │   ├── Analyzation/
 │   │   ├── AnalyzationClient.cs   ← type hierarchy + method index/shards
@@ -352,7 +356,7 @@ ProjectExplorer/
 │   └── repository/                ← generated cache (default output location)
 │       └── {Solution}/
 ├── server/
-│   └── ExplorerServer/            ← ASP.NET API
+│   └── ExplorerServer/            ← ASP.NET API (primary analyze + cache server)
 ├── graph-viewer/                  ← React UI (3D + method call graph)
 │   ├── src/
 │   └── README.md
@@ -366,13 +370,13 @@ ProjectExplorer/
 
 | Goal | Where to change |
 |------|------------------|
-| Solution to analyze | `Program.cs` → `AnalyzeAsync(...)` |
-| Cache output directory | `Program.cs` → `FileRepository(...)` |
+| Solution to analyze | `POST /api/solutions/{folder}/analyze?slnPath=...`, or `dotnet run -- path/to.sln` |
+| Cache output directory | Leave `RepositoryLocation` empty for `ProjectExploration/repository`. Set an absolute path in `server/ExplorerServer/appsettings.Development.json` only to move the cache. |
 | Skip `Object` / `Window` bases | `AnalyzationClient.cs` base-type loop |
 | Graph colors / camera | `GraphViewer3D.tsx` |
 | Which nodes appear | `buildGraphData.ts`, “orphan” flag in `App.tsx` |
-| API URL / proxy | `graph-viewer/vite.config.ts`, `VITE_API_BASE_URL`, `appsettings.Development.json` |
-| Source roots for shard backfill | `ExplorerServer` → `SourceRoots` |
+| API URL / proxy | `graph-viewer/vite.config.ts` (`localhost:5243`), optional `VITE_API_BASE_URL` |
+| Source roots for shard backfill | `ExplorerServer` → `SourceRoots` (empty uses paths next to the cache) |
 
 ---
 
@@ -382,7 +386,7 @@ ProjectExplorer/
 - **Type relations** are base types and interfaces only—not project references or member-level coupling.
 - **Method call graph:** ordinary methods only; callees must resolve in-source for navigation; external/unresolved calls show as text without a target hash.
 - `NodeManager` state is global across projects in one run; node files are rewritten per syntax tree pass (last write wins for `_nodes` content per project file).
-- Console `Program.cs` uses **hard-coded paths**; prefer **`POST /api/.../analyze`** or edit paths before `dotnet run` on the analyzer.
+- The console analyzer and ExplorerServer share `ProjectExploration/repository`. Pass the solution path on the command line or to `POST /api/.../analyze`; do not edit source to change it.
 
 ---
 
